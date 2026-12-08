@@ -72,6 +72,22 @@ $LegacyDrivers = @('R0LHMService')   # name LHM 0.9.x gave WinRing0 when hosted 
 
 $WorkDir = Join-Path $env:ProgramData 'LHMService'
 New-Item -ItemType Directory -Force -Path $WorkDir | Out-Null
+# The LHMService and PawnIO installers are downloaded here and run elevated. ProgramData's default
+# ACL lets any user create files in it, so a standard user could swap an installer after its hash
+# check or plant a DLL beside PawnIO_setup.exe. SYSTEM + Administrators only, Administrators owner.
+& {
+    $sys = New-Object Security.Principal.SecurityIdentifier 'S-1-5-18'
+    $adm = New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-544'
+    $acl = New-Object Security.AccessControl.DirectorySecurity
+    $acl.SetAccessRuleProtection($true, $false)
+    $acl.SetOwner($adm)
+    foreach ($sid in $sys, $adm) {
+        $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($sid, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow')))
+    }
+    Set-Acl -LiteralPath $WorkDir -AclObject $acl
+    & icacls.exe $WorkDir /setowner '*S-1-5-32-544' /T /C /Q 2>&1 | Out-Null
+    if (Get-ChildItem -LiteralPath $WorkDir -Force | Select-Object -First 1) { & icacls.exe "$WorkDir\*" /reset /T /C /Q 2>&1 | Out-Null }
+}
 Start-Transcript -Path (Join-Path $WorkDir 'install.log') -Append | Out-Null
 
 $RebootRequired = $false
