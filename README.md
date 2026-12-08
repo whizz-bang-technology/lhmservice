@@ -44,6 +44,25 @@ Run the installer again with the new `-Version` and `-Sha256`. The previous exe 
 .\Uninstall-LHMService.ps1 -RemovePawnIO
 ```
 
+
+## Checking a machine
+
+`scripts\Test-LHMService.ps1` (read-only, run as administrator) tells LHMService and the old
+LibreHardwareMonitor desktop app apart (both can appear as "LibreHardwareMonitor" on port 8085)
+and reports the drivers:
+
+```powershell
+.\Test-LHMService.ps1          # report
+.\Test-LHMService.ps1 -AsJson  # one JSON object, for Zabbix or an RMM
+```
+
+It checks which exe the `LibreHardwareMonitor` service runs, whether the old `LibreHardwareMonitor.exe`
+is running or set to autostart (scheduled task or Run key), whether port 8085 answers `/health`
+(LHMService only), and whether PawnIO is installed and loaded and any WinRing0 driver
+(`R0LHMService`, `R0LibreHardwareMonitor`, `WinRing0*`) is still registered or loaded.
+Status is `OK` when LHMService runs, the old app doesn't, LHMService serves the port, PawnIO is
+loaded and no WinRing0 driver is loaded.
+
 ## HTTP endpoints
 
 | Path | Description |
