@@ -14,6 +14,9 @@ public sealed class HardwareWorker : BackgroundService
 
     private volatile string _lastJson = "[]";
 
+    // Sensors already reported for returning NaN or infinity, so each is logged once per service start.
+    private readonly HashSet<string> _invalidSensors = [];
+
     private static readonly JsonSerializerOptions _jsonOptions = new()
     {
         WriteIndented          = false,
@@ -73,7 +76,10 @@ public sealed class HardwareWorker : BackgroundService
         {
             listener.Stop();
             computer.Close();
-            _logger.LogInformation("LibreHardwareMonitor service stopped");
+            // At a Windows shutdown the Event Log service can stop before this one. Writing to it then
+            // throws, and an exception here would end the process as a crash.
+            try { _logger.LogInformation("LibreHardwareMonitor service stopped"); }
+            catch { }
         }
 
         await httpTask;
@@ -135,7 +141,7 @@ public sealed class HardwareWorker : BackgroundService
         return JsonSerializer.Serialize(list, _jsonOptions);
     }
 
-    private static HardwareDto SerializeHardware(IHardware hw) => new()
+    private HardwareDto SerializeHardware(IHardware hw) => new()
     {
         Name        = hw.Name,
         Type        = hw.HardwareType.ToString(),
@@ -145,12 +151,26 @@ public sealed class HardwareWorker : BackgroundService
             Identifier = s.Identifier.ToString(),
             Name       = s.Name,
             Type       = s.SensorType.ToString(),
-            Value      = s.Value.HasValue ? (double?)Math.Round((double)s.Value.Value, 2) : null,
-            Min        = s.Min.HasValue   ? (double?)Math.Round((double)s.Min.Value,   2) : null,
-            Max        = s.Max.HasValue   ? (double?)Math.Round((double)s.Max.Value,   2) : null,
+            Value      = Clean(s, s.Value),
+            Min        = Clean(s, s.Min),
+            Max        = Clean(s, s.Max),
         }).ToList(),
         SubHardware = hw.SubHardware.Select(SerializeHardware).ToList(),
     };
+
+    // JSON has no NaN or infinity, and System.Text.Json throws on them. Such a reading is left out,
+    // like a sensor with no value, instead of taking the service down.
+    private double? Clean(ISensor sensor, float? reading)
+    {
+        if (reading is not { } value) return null;
+        if (float.IsFinite(value)) return Math.Round((double)value, 2);
+
+        var id = sensor.Identifier.ToString();
+        if (_invalidSensors.Add(id))
+            _logger.LogWarning("Sensor {Identifier} ({Name}, {Type}) returned {Value}; leaving it out",
+                id, sensor.Name, sensor.SensorType, value);
+        return null;
+    }
 
     private sealed record HardwareDto
     {
